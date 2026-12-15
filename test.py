@@ -145,69 +145,47 @@ def plot_error_ellipse(data, gt_motion, sample_motion, save_path, include_subjec
     plt.close()
 
 
-def plot_trajectories(data, pre_motion, gt_motion, sample_motion, save_path, include_subject=False):
+def plot_trajectories(data, pre_motion, gt_motion, sample_motion, save_path):
     try:
         import matplotlib.pyplot as plt
-        import numpy as np
     except ImportError as exc:
         raise RuntimeError("Plotting requires matplotlib. Install via `uv pip install matplotlib`.") from exc
-    if not hasattr(np, 'Inf'):
-        np.Inf = np.inf
 
     agent_ids = data.get('agent_ids', data['valid_id'])
-    subject_index = data.get('subject_index', 0)
-
-    if include_subject:
-        pairs = [(i, i, agent_ids[i]) for i in range(len(agent_ids))]
-    else:
-        object_ids = data.get('object_ids', [agent_ids[i] for i in range(len(agent_ids)) if i != subject_index])
-        pairs = []
-        for pred_idx, agent_id in enumerate(object_ids):
-            if agent_id in agent_ids:
-                orig_idx = agent_ids.index(agent_id)
-            else:
-                continue
-            pairs.append((pred_idx, orig_idx, agent_id))
-
-    if len(pairs) == 0:
+    if len(agent_ids) == 0:
         return
+    subject_index = data.get('subject_index', 0)
+    object_ids = data.get('object_ids', [agent_id for i, agent_id in enumerate(agent_ids) if i != subject_index])
+    agent_indices = {agent_id: i for i, agent_id in enumerate(agent_ids)}
+    sample_count = sample_motion.shape[0]
 
-    colors = {
-        'past': '#1f77b4',     # blue
-        'pred': '#2ca02c',     # green
-        'gt': '#d62728',       # red
-    }
-    K = sample_motion.shape[0]
+    fig, ax = plt.subplots(figsize=(8, 6))
+    subject_past = pre_motion[subject_index].cpu().numpy()
+    subject_future = gt_motion[subject_index].cpu().numpy()
+    subject_path = np.concatenate((subject_past, subject_future), axis=0)
+    ax.plot(subject_path[:, 0], subject_path[:, 1], color='#54278f', linewidth=2.5,
+            label='Subject trajectory', zorder=3)
+    ax.text(*subject_past[-1], str(int(agent_ids[subject_index])), fontsize=8, color='#54278f')
 
-    plt.figure(figsize=(8, 6))
-    ax = plt.gca()
-    legend_flags = {'past': True, 'gt': True, 'pred': True}
-
-    for pred_idx, orig_idx, agent_id in pairs:
+    label_objects = True
+    for pred_idx, agent_id in enumerate(object_ids):
+        if agent_id not in agent_indices:
+            continue
+        orig_idx = agent_indices[agent_id]
         past = pre_motion[orig_idx].cpu().numpy()
         gt = gt_motion[orig_idx].cpu().numpy()
-        is_subject = (include_subject and orig_idx == subject_index)
+        ax.plot(past[:, 0], past[:, 1], color='#1f77b4', linewidth=2,
+                label='Object history' if label_objects else None)
+        ax.plot(gt[:, 0], gt[:, 1], color='#d62728', linewidth=2,
+                label='Object ground truth' if label_objects else None)
 
-        if legend_flags['past']:
-            ax.plot(past[:, 0], past[:, 1], color=colors['past'], linewidth=2, label='Past Trajectory')
-            legend_flags['past'] = False
-        else:
-            ax.plot(past[:, 0], past[:, 1], color=colors['past'], linewidth=2)
+        for sample_idx, pred in enumerate(sample_motion[:, pred_idx].cpu().numpy()):
+            label = f'Object predictions (K={sample_count})' if label_objects and sample_idx == 0 else None
+            ax.plot(pred[:, 0], pred[:, 1], color='#2ca02c', linewidth=1.2,
+                    linestyle='--', alpha=0.25, label=label)
 
-        if legend_flags['gt']:
-            ax.plot(gt[:, 0], gt[:, 1], color=colors['gt'], linewidth=2, label='GT Future Trajectory')
-            legend_flags['gt'] = False
-        else:
-            ax.plot(gt[:, 0], gt[:, 1], color=colors['gt'], linewidth=2)
-
-        if not is_subject:
-            for k in range(K):
-                pred_k = sample_motion[k, pred_idx].cpu().numpy()
-                lbl = 'Predicted Future Trajectory' if legend_flags['pred'] else None
-                ax.plot(pred_k[:, 0], pred_k[:, 1], color=colors['pred'], linewidth=1.5, linestyle='--', alpha=0.35, label=lbl)
-                legend_flags['pred'] = False
-
-        ax.text(past[-1, 0], past[-1, 1], f'{int(agent_id)}', fontsize=8, color='black')
+        ax.text(*past[-1], str(int(agent_id)), fontsize=8, color='black')
+        label_objects = False
 
     ax.set_xlabel('x')
     ax.set_ylabel('z')
@@ -216,8 +194,9 @@ def plot_trajectories(data, pre_motion, gt_motion, sample_motion, save_path, inc
     ax.grid(True, alpha=0.3)
     ax.legend(fontsize=9)
     os.makedirs(os.path.dirname(save_path), exist_ok=True)
-    plt.savefig(save_path, dpi=150)
-    plt.close()
+    fig.savefig(save_path, dpi=150)
+    plt.close(fig)
+
 
 def test_model(generator, save_dir, cfg, include_subject=False, plot_results=False, plot_limit=10, plot_traj=False, traj_sample_idx=0):
     total_num_pred = 0
@@ -263,7 +242,7 @@ def test_model(generator, save_dir, cfg, include_subject=False, plot_results=Fal
             if plot_traj:
                 pre_motion_plot = torch.stack(data['pre_motion_3D'], dim=0) * cfg.traj_scale
                 plot_path_traj = os.path.join(save_dir, 'figures_traj', f'{seq_name}_frame_{frame:06d}.png')
-                plot_trajectories(data, pre_motion_plot, gt_motion_3D, sample_motion_eval, plot_path_traj, include_subject=include_subject)
+                plot_trajectories(data, pre_motion_plot, gt_motion_3D, sample_motion_3D, plot_path_traj)
             plot_count += 1
 
     print_log(f'\n\n total_num_pred: {total_num_pred}', log)

@@ -59,6 +59,24 @@ You can replace `eth` with {`hotel`, `univ`, `zara1`, `zara2`} to test other dat
 | Zara2 | 0.14 | 0.24 |
 |  Avg  | 0.23 | 0.39 |
 
+### Subject and object trajectory plots
+
+Run the following command after downloading or training the matching ETH checkpoint:
+
+```bash
+python test.py --cfg eth_agentformer --gpu 0 --plot_traj --plot_limit 15
+```
+
+The plots are saved under `results/eth_agentformer/results/epoch_<epoch>/test/figures_traj/`.
+Each plot shows the subject's observed history and recorded future as a solid purple line.
+For each object, it draws all **K = 20** predicted futures as light green dashed lines.
+Each prediction retains the ETH/UCY forecast horizon of **12 frames**.
+
+To change K, edit `sample_k` in the YAML selected by `--cfg`.
+For example, `--cfg eth_agentformer` uses [`cfg/eth_ucy/eth/eth_agentformer.yml`](cfg/eth_ucy/eth/eth_agentformer.yml).
+DLow's output layers depend on `sample_k`. Use a checkpoint trained with the same K, or retrain the DLow sampler with the new value.
+The plot legend shows the actual number of samples.
+
 ### nuScenes
 Run the following command to test pretrained models for the nuScenes dataset:
 ```
